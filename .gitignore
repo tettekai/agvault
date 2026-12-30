@@ -1,0 +1,11 @@
+/agvault
+/agvault.exe
+/dist/
+.agvault/
+*.test
+*.out
+.env
+
+CLAUDE.local.md
+
+.DS_Store
