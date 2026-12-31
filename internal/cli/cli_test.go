@@ -123,7 +123,8 @@ func TestJSONOutput(t *testing.T) {
 		{[]string{"tag", "a&b.txt", "-t", "y", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"],"inherited":[],"missing":[]}`},
 		{[]string{"search", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"]}`},
 		{[]string{"untag", "a&b.txt", "-t", "y"}, `{` + fileJSON + `,"tags":["x"],"inherited":[],"missing":[]}`},
-		{[]string{"tags"}, `{"tag":"x","count":1}`},
+		{[]string{"tags"}, `{"tag":"x","count":1}` + "\n" + `{"tag":"y","count":0}`},
+		{[]string{"tags", "--used"}, `{"tag":"x","count":1}`},
 	}
 	for _, tt := range tests {
 		code, out, stderr := run(t, root, append(tt.args, "--json")...)
