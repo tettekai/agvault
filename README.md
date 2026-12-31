@@ -9,10 +9,29 @@ from the command line. It is mainly intended for use by AI agents.
 
 Files are identified by a hash of their content, so tags survive moves and renames.
 
-> **Note:** This project is under development. There is no release yet, and commands and
-> the database format may change.
+> **Note:** This project is at an early stage, and commands and the database format may
+> change.
 
-## Build
+## Install
+
+On macOS and Linux, these commands download agvault to the current directory. This single file
+is all you need.
+
+```bash
+os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+arch="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
+curl -fsSL -o agvault "https://github.com/tettekai/agvault/releases/latest/download/agvault_${os}_${arch}"
+chmod +x agvault
+./agvault --version
+```
+
+On Windows, download `agvault_windows_amd64.exe` or `agvault_windows_arm64.exe` from
+[Releases](https://github.com/tettekai/agvault/releases/latest).
+
+If macOS blocks a file you downloaded with a browser, run
+`xattr -d com.apple.quarantine <file>`.
+
+## Build from source
 
 You need Go at the version in `go.mod` or later. No C compiler is required.
 
@@ -23,6 +42,7 @@ go build -o agvault .
 ## Usage
 
 ```bash
+# This example assumes agvault is on your PATH
 cd ~/my-files
 agvault init                        # make this directory the vault root
 agvault refresh                     # register and update the files under it

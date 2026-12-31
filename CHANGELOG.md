@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-31
+
 ### Added
 
 - Vault を作る `agvault init`、ファイルを登録・更新する `agvault refresh`、タグを付ける `agvault tag`、タグで探す `agvault search -t` を足した

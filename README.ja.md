@@ -7,9 +7,28 @@ AI エージェントで使うことを想定しています。
 
 ファイルは中身のハッシュで識別されるため、移動や改名をしてもタグが残ります。
 
-> **注意:** 開発中です。まだリリースはなく、コマンドや DB の形式は変わることがあります。
+> **注意:** 開発の初期段階のため、コマンドや DB の形式は変わることがあります。
 
-## ビルド
+## インストール
+
+macOS と Linux では、次のコマンドでカレントディレクトリにダウンロードできます。必要なのは
+このファイル 1 つだけです。
+
+```bash
+os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+arch="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
+curl -fsSL -o agvault "https://github.com/tettekai/agvault/releases/latest/download/agvault_${os}_${arch}"
+chmod +x agvault
+./agvault --version
+```
+
+Windows では、[Releases](https://github.com/tettekai/agvault/releases/latest) から
+`agvault_windows_amd64.exe` または `agvault_windows_arm64.exe` をダウンロードします。
+
+macOS で、ブラウザからダウンロードしたファイルが警告で止められるときは、
+`xattr -d com.apple.quarantine <ファイル>` を実行します。
+
+## ソースからのビルド
 
 `go.mod` に書かれたバージョン以上の Go が必要です。C コンパイラは要りません。
 
@@ -20,6 +39,7 @@ go build -o agvault .
 ## 使い方
 
 ```bash
+# agvault に PATH を通してある場合の例
 cd ~/my-files
 agvault init                        # このディレクトリを Vault ルートにする
 agvault refresh                     # 配下のファイルを登録・更新する
