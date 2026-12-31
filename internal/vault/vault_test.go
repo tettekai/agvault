@@ -469,12 +469,21 @@ func TestTagsCountsExistingFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	refresh(t, v)
-	got, err := v.Tags()
-	if err != nil {
+	if _, _, err := v.Untag([]string{v.abs("a.txt")}, []string{"y"}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []TagCount{{"x", 2}, {"y", 1}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	used := []TagCount{{"x", 2}}
+	for usedOnly, want := range map[bool][]TagCount{
+		false: append(used, TagCount{"y", 0}, TagCount{"z", 0}),
+		true:  used,
+	} {
+		got, err := v.Tags(usedOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("usedOnly=%v: got %v, want %v", usedOnly, got, want)
+		}
 	}
 }
 

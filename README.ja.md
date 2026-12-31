@@ -48,7 +48,7 @@ agvault tag images/cat.png -t 猫
 agvault search -t favorite -t 猫    # 両方のタグを持つファイルの絶対パスを表示する
 agvault search -q 画像              # 相対パスかタグ名に「画像」を含むファイルを探す
 agvault untag images/cat.png -t 猫
-agvault tags                        # 使われているタグと件数を一覧する
+agvault tags                        # タグと件数を一覧する（--used で 0 件のタグを除く）
 ```
 
 `agvault init` を実行したディレクトリを、**Vault ルート** と呼びます。

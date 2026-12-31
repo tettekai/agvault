@@ -280,10 +280,12 @@ With --json, prints {"path", "rel_path", "tags"} per file.`,
 }
 
 func (a *app) tagsCommand() *cobra.Command {
-	return &cobra.Command{
+	var usedOnly bool
+	cmd := &cobra.Command{
 		Use:   "tags",
 		Short: "List tags with the number of files",
 		Long: `List tags with the number of files, as of the last refresh.
+Tags that no file has any more are listed with 0; use --used to leave them out.
 
 With --json, prints {"tag", "count"} per tag.`,
 		Args: cobra.NoArgs,
@@ -293,7 +295,7 @@ With --json, prints {"tag", "count"} per tag.`,
 				return err
 			}
 			defer v.Close()
-			counts, err := v.Tags()
+			counts, err := v.Tags(usedOnly)
 			if err != nil {
 				return err
 			}
@@ -310,6 +312,8 @@ With --json, prints {"tag", "count"} per tag.`,
 			return nil
 		}),
 	}
+	cmd.Flags().BoolVar(&usedOnly, "used", false, "list only tags that at least one file has")
+	return cmd
 }
 
 // samePath は、files のうち target と同じパスのものを返す。
