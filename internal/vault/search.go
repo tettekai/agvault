@@ -56,19 +56,20 @@ func (v *Vault) Search(q Query) ([]File, error) {
 	return files, rows.Err()
 }
 
-// TagCount は、タグ名と、そのタグが付いたファイルの数を表す。
+// TagCount は、タグ名と、そのタグが付いた今あるファイルの数を表す。
 type TagCount struct {
 	Tag   string `json:"tag"`
 	Count int    `json:"count"`
 }
 
-// Tags は、使われているタグを名前順に返す。
-// 見つからなくなったファイルにだけ付いているタグは含めない。
-func (v *Vault) Tags() ([]TagCount, error) {
-	rows, err := v.db.Query(`SELECT t.name, count(*) FROM tags t
-		JOIN file_tags ft ON ft.tag_id = t.id
-		JOIN locations l ON l.file_id = ft.file_id
-		GROUP BY t.id ORDER BY t.name`)
+// Tags は、一度でも付けたことのあるタグを名前順に返す。
+// 外したタグや、見つからなくなったファイルにだけ付いているタグは 0 件になる。
+// usedOnly のときは、0 件のタグを除く。
+func (v *Vault) Tags(usedOnly bool) ([]TagCount, error) {
+	rows, err := v.db.Query(`SELECT t.name, count(l.path) AS files FROM tags t
+		LEFT JOIN file_tags ft ON ft.tag_id = t.id
+		LEFT JOIN locations l ON l.file_id = ft.file_id
+		GROUP BY t.id HAVING files > 0 OR NOT ? ORDER BY t.name`, usedOnly)
 	if err != nil {
 		return nil, err
 	}

@@ -51,7 +51,7 @@ agvault tag images/cat.png -t cat
 agvault search -t favorite -t cat   # print absolute paths of files with both tags
 agvault search -q image             # find files whose relative path or tag contains "image"
 agvault untag images/cat.png -t cat
-agvault tags                        # list tags in use with file counts
+agvault tags                        # list tags with file counts (--used leaves out tags with 0 files)
 ```
 
 The directory where you ran `agvault init` is called the **vault root**.
