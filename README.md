@@ -46,7 +46,8 @@ go build -o agvault .
 cd ~/my-files
 agvault init                        # make this directory the vault root
 agvault refresh                     # register and update the files under it
-agvault tag images/cat.png -t favorite -t cat
+agvault tag images/cat.png images/dog.png -t favorite   # tag several files at once
+agvault tag images/cat.png -t cat
 agvault search -t favorite -t cat   # print absolute paths of files with both tags
 agvault search -q image             # find files whose relative path or tag contains "image"
 agvault untag images/cat.png -t cat
@@ -63,18 +64,23 @@ The directory where you ran `agvault init` is called the **vault root**.
 - Relative paths are resolved from the current directory, not from the vault root.
 - Files in hidden directories, symbolic links, and files that belong to another vault inside this
   one are not managed.
-- `--json` prints results as JSON, one object per line.
+- Only files known as of the last `refresh` can be found. Run `refresh` right after `init`, and
+  after you add, edit, move, or delete files.
+- `-q` is case-insensitive and also matches directory names.
+- `--json` prints results as JSON, one object per line. Each command's `--help` lists the fields.
 - Exit codes: 0 for success, 1 for a runtime error, 2 for a usage error. A search with no
   results also returns 0.
 
 ## How tags are carried over
 
-- Files with the same content share tags.
+- Files with the same content share tags. Moved or renamed files keep their tags after the next
+  `refresh`.
 - If you edit a file at the same path, the next `refresh` copies its tags to the new content
   and prints `inherited:`. Overwriting it with an unrelated file looks the same, so tags are
   copied then too.
 - If you both edit and rename a file before a `refresh`, its tags are not carried over. Tagged
-  files that were lost track of are printed as `missing:`.
+  files that were lost track of are printed as `missing:`, so you can tag the
+  new files again if needed.
 - In a synced directory such as iCloud, writing from several devices at once can corrupt the database.
 
 ## License

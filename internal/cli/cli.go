@@ -40,14 +40,14 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	err := root.Execute()
+	cmd, err := root.ExecuteC()
 	if err == nil {
 		return exitOK
 	}
 	fmt.Fprintln(stderr, "error:", err)
 	var usage usageError
 	if !a.started || errors.As(err, &usage) || errors.Is(err, vault.ErrInvalidTag) {
-		fmt.Fprintln(stderr, "Run 'agvault --help' for usage.")
+		fmt.Fprintf(stderr, "Run '%s --help' for usage.\n", cmd.CommandPath())
 		return exitUsage
 	}
 	return exitError
@@ -55,8 +55,21 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 
 func (a *app) rootCommand() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "agvault",
-		Short:         "Tag files by content and find them later",
+		Use:   "agvault",
+		Short: "Tag files by content and find them later",
+		Long: `Tag files by content and find them later.
+
+Start with 'agvault init' in the directory you want to manage, then run
+'agvault refresh' to register its files. Run refresh again whenever files are
+added, edited, moved, or deleted: search and tags only know the state as of the
+last refresh.
+
+Tags belong to a file's content, so they survive moves and renames, and
+identical copies share them. Files edited at the same path keep their tags, but
+files both edited and renamed between two refreshes lose them.
+
+Files in hidden directories, symbolic links, and files in another vault inside
+this one are not managed.`,
 		Version:       Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -89,7 +102,11 @@ func (a *app) initCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Create a vault in the directory (default: current directory)",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Create a vault in the directory (default: current directory).
+
+This does not register any files. Run 'agvault refresh' next.
+With --json, prints {"root", "created"}.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: a.run(func(cmd *cobra.Command, args []string) error {
 			if a.vaultDir != "" {
 				return usageError{errors.New("init does not accept --vault; pass the directory as an argument")}
@@ -110,6 +127,7 @@ func (a *app) initCommand() *cobra.Command {
 			}
 			if created {
 				fmt.Fprintf(cmd.OutOrStdout(), "initialized vault: %s\n", root)
+				fmt.Fprintln(cmd.OutOrStdout(), "next: run 'agvault refresh' to register files")
 			} else {
 				fmt.Fprintf(cmd.OutOrStdout(), "vault already exists: %s\n", root)
 			}
@@ -122,7 +140,19 @@ func (a *app) refreshCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "refresh [path]",
 		Short: "Sync the vault with files on disk (default: the whole vault)",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Sync the vault with files on disk (default: the whole vault).
+
+Prints the number of files added, changed, unchanged, and removed. A moved file
+counts as one added and one removed, and keeps its tags. Also prints:
+
+  inherited: a file was edited, and its tags were copied to the new content
+  missing:   a tagged file was not found, for example because it was deleted,
+             or both edited and renamed; tag the new file again if needed
+
+If anything cannot be read, nothing is changed.
+With --json, prints {"added", "changed", "unchanged", "removed", "inherited",
+"missing"}.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: a.run(func(cmd *cobra.Command, args []string) error {
 			v, err := a.open()
 			if err != nil {
@@ -149,21 +179,27 @@ func (a *app) refreshCommand() *cobra.Command {
 }
 
 func (a *app) tagCommand() *cobra.Command {
-	return a.updateTagsCommand("tag", "Add tags to a file", "tagged", (*vault.Vault).Tag)
+	return a.updateTagsCommand("tag", "Add tags to files", "tagged", (*vault.Vault).Tag)
 }
 
 func (a *app) untagCommand() *cobra.Command {
-	return a.updateTagsCommand("untag", "Remove tags from a file", "untagged", (*vault.Vault).Untag)
+	return a.updateTagsCommand("untag", "Remove tags from files", "untagged", (*vault.Vault).Untag)
 }
 
-// updateTagsCommand は、ファイル 1 つのタグを変えるコマンドを作る。
+// updateTagsCommand は、ファイルのタグを変えるコマンドを作る。
 func (a *app) updateTagsCommand(name, short, label string,
-	update func(*vault.Vault, string, []string) (*vault.File, *vault.Changes, error)) *cobra.Command {
+	update func(v *vault.Vault, paths, tags []string) ([]vault.File, *vault.Changes, error)) *cobra.Command {
 	var tags []string
 	cmd := &cobra.Command{
-		Use:   name + " <file> -t <tag>",
+		Use:   name + " <file>... -t <tag>",
 		Short: short,
-		Args:  cobra.ExactArgs(1),
+		Long: short + `.
+
+Prints each file with all its tags after the change. Files not registered yet
+are registered. Identical copies of a file share tags, so they change together.
+If any file cannot be processed, nothing is changed.
+With --json, prints {"path", "rel_path", "tags", "inherited", "missing"} per file.`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: a.run(func(cmd *cobra.Command, args []string) error {
 			if len(tags) == 0 {
 				return usageError{errors.New("at least one -t/--tag is required")}
@@ -173,19 +209,26 @@ func (a *app) updateTagsCommand(name, short, label string,
 				return err
 			}
 			defer v.Close()
-			file, changes, err := update(v, args[0], tags)
+			files, changes, err := update(v, args, tags)
 			if err != nil {
 				return err
 			}
 			if a.json {
-				return printJSON(cmd.OutOrStdout(), struct {
-					*vault.File
-					Inherited []vault.File `json:"inherited"`
-					Missing   []vault.File `json:"missing"`
-				}{file, changes.Inherited, changes.Missing})
+				for _, f := range files {
+					if err := printJSON(cmd.OutOrStdout(), struct {
+						vault.File
+						Inherited []vault.File `json:"inherited"`
+						Missing   []vault.File `json:"missing"`
+					}{f, samePath(changes.Inherited, f), samePath(changes.Missing, f)}); err != nil {
+						return err
+					}
+				}
+				return nil
 			}
 			printTagChanges(cmd.OutOrStdout(), changes)
-			printFile(cmd.OutOrStdout(), label, *file)
+			for _, f := range files {
+				printFile(cmd.OutOrStdout(), label, f)
+			}
 			return nil
 		}),
 	}
@@ -198,7 +241,13 @@ func (a *app) searchCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search [-t <tag>] [-q <text>]",
 		Short: "Print the paths of files that match all the conditions",
-		Args:  cobra.NoArgs,
+		Long: `Print the paths of files that match all the conditions. At least one condition
+is required.
+
+Only files registered by the last refresh are searched. Results may include
+files that were moved or deleted since then.
+With --json, prints {"path", "rel_path", "tags"} per file.`,
+		Args: cobra.NoArgs,
 		RunE: a.run(func(cmd *cobra.Command, _ []string) error {
 			if len(q.Tags) == 0 && q.Text == "" {
 				return usageError{errors.New("at least one of -t/--tag or -q/--query is required")}
@@ -226,7 +275,7 @@ func (a *app) searchCommand() *cobra.Command {
 		}),
 	}
 	cmd.Flags().StringArrayVarP(&q.Tags, "tag", "t", nil, "tag to match (repeatable; files must have all of them)")
-	cmd.Flags().StringVarP(&q.Text, "query", "q", "", "text contained in the path or a tag name")
+	cmd.Flags().StringVarP(&q.Text, "query", "q", "", "text contained in a tag name or the path from the vault root, directories included (case-insensitive)")
 	return cmd
 }
 
@@ -234,7 +283,10 @@ func (a *app) tagsCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tags",
 		Short: "List tags with the number of files",
-		Args:  cobra.NoArgs,
+		Long: `List tags with the number of files, as of the last refresh.
+
+With --json, prints {"tag", "count"} per tag.`,
+		Args: cobra.NoArgs,
 		RunE: a.run(func(cmd *cobra.Command, _ []string) error {
 			v, err := a.open()
 			if err != nil {
@@ -258,6 +310,17 @@ func (a *app) tagsCommand() *cobra.Command {
 			return nil
 		}),
 	}
+}
+
+// samePath は、files のうち target と同じパスのものを返す。
+func samePath(files []vault.File, target vault.File) []vault.File {
+	same := []vault.File{} // JSON で null にならないよう、空のスライスにしておく
+	for _, f := range files {
+		if f.RelPath == target.RelPath {
+			same = append(same, f)
+		}
+	}
+	return same
 }
 
 // printJSON は、値を 1 行の JSON で書く。

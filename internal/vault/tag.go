@@ -28,10 +28,10 @@ func normalizeTags(names []string) ([]string, error) {
 	return tags, nil
 }
 
-// Tag は、ファイルにタグを付け、付けたあとの状態を返す。
+// Tag は、すべてのファイルにタグを付け、付けたあとの状態を指定された順に返す。
 // 未登録・変更済みのファイルは、その場で登録し直す。
-func (v *Vault) Tag(path string, names []string) (*File, *Changes, error) {
-	return v.updateTags(path, names, func(tx *sql.Tx, fileID int64, tag string) error {
+func (v *Vault) Tag(paths, names []string) ([]File, *Changes, error) {
+	return v.updateTags(paths, names, func(tx *sql.Tx, fileID int64, tag string) error {
 		if _, err := tx.Exec("INSERT INTO tags (name) VALUES (?) ON CONFLICT DO NOTHING", tag); err != nil {
 			return err
 		}
@@ -41,10 +41,10 @@ func (v *Vault) Tag(path string, names []string) (*File, *Changes, error) {
 	})
 }
 
-// Untag は、ファイルからタグを外し、外したあとの状態を返す。
+// Untag は、すべてのファイルからタグを外し、外したあとの状態を指定された順に返す。
 // 付いていないタグを指定してもエラーにしない。同じ中身のコピーからも外れる。
-func (v *Vault) Untag(path string, names []string) (*File, *Changes, error) {
-	return v.updateTags(path, names, func(tx *sql.Tx, fileID int64, tag string) error {
+func (v *Vault) Untag(paths, names []string) ([]File, *Changes, error) {
+	return v.updateTags(paths, names, func(tx *sql.Tx, fileID int64, tag string) error {
 		_, err := tx.Exec(`DELETE FROM file_tags
 			WHERE file_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)`, fileID, tag)
 		return err
@@ -52,25 +52,28 @@ func (v *Vault) Untag(path string, names []string) (*File, *Changes, error) {
 }
 
 // updateTags は、ファイルを最新の中身で登録してから、タグごとに update を実行する。
-func (v *Vault) updateTags(path string, names []string, update func(tx *sql.Tx, fileID int64, tag string) error) (*File, *Changes, error) {
+// 1 つでも扱えないファイルがあれば、何も変更せずエラーを返す。
+func (v *Vault) updateTags(paths, names []string, update func(tx *sql.Tx, fileID int64, tag string) error) ([]File, *Changes, error) {
 	tags, err := normalizeTags(names)
 	if err != nil {
 		return nil, nil, err
 	}
-	rel, err := v.resolve(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err := os.Stat(v.abs(rel))
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s is not a regular file", v.abs(rel))
-	}
-	observed, err := v.observe(rel, nil)
-	if err != nil {
-		return nil, nil, err
+	var targets []observedFile
+	seen := map[string]bool{}
+	for _, path := range paths {
+		rel, err := v.resolve(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		target, err := v.observeTarget(rel)
+		if err != nil {
+			return nil, nil, err
+		}
+		targets = append(targets, *target)
 	}
 
 	tx, err := v.db.Begin()
@@ -79,24 +82,41 @@ func (v *Vault) updateTags(path string, names []string, update func(tx *sql.Tx, 
 	}
 	defer tx.Rollback()
 	changes := newChanges()
-	if err := v.apply(tx, []observedFile{*observed}, nil, changes); err != nil {
+	if err := v.apply(tx, targets, nil, changes); err != nil {
 		return nil, nil, err
 	}
-	var id int64
-	if err := tx.QueryRow("SELECT file_id FROM locations WHERE path = ?", rel).Scan(&id); err != nil {
-		return nil, nil, err
-	}
-	for _, tag := range tags {
-		if err := update(tx, id, tag); err != nil {
+	ids := make([]int64, len(targets))
+	for i, target := range targets {
+		if err := tx.QueryRow("SELECT file_id FROM locations WHERE path = ?", target.path).Scan(&ids[i]); err != nil {
 			return nil, nil, err
 		}
+		for _, tag := range tags {
+			if err := update(tx, ids[i], tag); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
-	current, err := tagsOf(tx, id)
+	files := make([]File, len(targets))
+	for i, target := range targets {
+		current, err := tagsOf(tx, ids[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		files[i] = v.file(target.path, current)
+	}
+	return files, changes, tx.Commit()
+}
+
+// observeTarget は、タグを変えるファイルを読む。通常のファイル以外はエラーにする。
+func (v *Vault) observeTarget(rel string) (*observedFile, error) {
+	info, err := os.Stat(v.abs(rel))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	file := v.file(rel, current)
-	return &file, changes, tx.Commit()
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", v.abs(rel))
+	}
+	return v.observe(rel, nil)
 }
 
 // tagsOf は、中身に付いたタグを名前順に返す。

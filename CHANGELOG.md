@@ -11,7 +11,7 @@
 
 ### Added
 
-- Vault を作る `agvault init`、ファイルを登録・更新する `agvault refresh`、タグを付ける `agvault tag`、タグで探す `agvault search -t` を足した
+- Vault を作る `agvault init`、ファイルを登録・更新する `agvault refresh`、タグを付ける `agvault tag`（複数のファイルを指定できる）、タグで探す `agvault search -t` を足した
 - タグを外す `agvault untag`、タグ名と件数を一覧する `agvault tags`、パスとタグ名の部分一致で探す `agvault search -q` を足した
 - 結果を 1 行 1 件の JSON で表示する `--json` を足した
 - macOS・Linux・Windows（それぞれ amd64 / arm64）向けのバイナリを GitHub Releases で配布するようにした

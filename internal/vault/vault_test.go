@@ -58,7 +58,7 @@ func refresh(t *testing.T, v *Vault) *Changes {
 
 func tag(t *testing.T, v *Vault, rel string, tags ...string) {
 	t.Helper()
-	if _, _, err := v.Tag(v.abs(rel), tags); err != nil {
+	if _, _, err := v.Tag([]string{v.abs(rel)}, tags); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -283,12 +283,12 @@ func TestTagInheritsAfterUnrefreshedEdit(t *testing.T) {
 	write(t, v, "a.txt", "a")
 	tag(t, v, "a.txt", "x")
 	write(t, v, "a.txt", "edited")
-	got, _, err := v.Tag(v.abs("a.txt"), []string{"y"})
+	got, _, err := v.Tag([]string{v.abs("a.txt")}, []string{"y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"x", "y"}; !reflect.DeepEqual(got.Tags, want) {
-		t.Errorf("tags = %v, want %v", got.Tags, want)
+	if want := []string{"x", "y"}; !reflect.DeepEqual(got[0].Tags, want) {
+		t.Errorf("tags = %v, want %v", got[0].Tags, want)
 	}
 }
 
@@ -345,7 +345,7 @@ func TestUnmanagedPaths(t *testing.T) {
 
 	wantCounts(t, refresh(t, v), 1, 0, 0, 0)
 	for _, p := range rejected {
-		if _, _, err := v.Tag(p, []string{"x"}); err == nil {
+		if _, _, err := v.Tag([]string{p}, []string{"x"}); err == nil {
 			t.Errorf("Tag(%s) succeeded, want an error", p)
 		}
 	}
@@ -382,7 +382,7 @@ func TestTagNames(t *testing.T) {
 	wantSearch(t, v, "FAVORITE", "a.txt")
 	wantSearch(t, v, "がぞう", "a.txt")
 	for _, name := range []string{"", "  ", "a\nb"} {
-		if _, _, err := v.Tag(v.abs("a.txt"), []string{name}); !errors.Is(err, ErrInvalidTag) {
+		if _, _, err := v.Tag([]string{v.abs("a.txt")}, []string{name}); !errors.Is(err, ErrInvalidTag) {
 			t.Errorf("Tag(%q) err = %v, want ErrInvalidTag", name, err)
 		}
 	}
@@ -422,15 +422,39 @@ func TestUntag(t *testing.T) {
 	write(t, v, "copy.txt", "same")
 	refresh(t, v)
 	tag(t, v, "a.txt", "x", "y")
-	got, _, err := v.Untag(v.abs("a.txt"), []string{"X", "none"})
+	got, _, err := v.Untag([]string{v.abs("a.txt")}, []string{"X", "none"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := v.file("a.txt", []string{"y"}); !reflect.DeepEqual(*got, want) {
-		t.Errorf("got %v, want %v", *got, want)
+	if want := []File{v.file("a.txt", []string{"y"})}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 	wantSearch(t, v, "x")
 	wantSearch(t, v, "y", "a.txt", "copy.txt")
+}
+
+func TestTagSeveralFiles(t *testing.T) {
+	v := newVault(t)
+	write(t, v, "b.txt", "b")
+	write(t, v, "a.txt", "a")
+	paths := []string{v.abs("b.txt"), v.abs("a.txt"), v.abs("b.txt")}
+	got, _, err := v.Tag(paths, []string{"x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []File{v.file("b.txt", []string{"x"}), v.file("a.txt", []string{"x"})}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	// 1 つでも扱えなければ、ほかのファイルにも付けない
+	if _, _, err := v.Tag([]string{v.abs("a.txt"), v.abs("none.txt")}, []string{"y"}); err == nil {
+		t.Error("Tag with a missing file succeeded")
+	}
+	wantSearch(t, v, "y")
+	if _, _, err := v.Untag(paths, []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
+	wantSearch(t, v, "x")
 }
 
 func TestTagsCountsExistingFiles(t *testing.T) {
@@ -466,7 +490,7 @@ func TestConcurrentTags(t *testing.T) {
 			other, err := Open(v.root)
 			if err == nil {
 				defer other.Close()
-				_, _, err = other.Tag(v.abs("a.txt"), []string{"t" + string(rune('a'+i))})
+				_, _, err = other.Tag([]string{v.abs("a.txt")}, []string{"t" + string(rune('a'+i))})
 			}
 			errs <- err
 		})

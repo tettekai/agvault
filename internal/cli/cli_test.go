@@ -84,6 +84,13 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
+func TestUsageErrorPointsToCommandHelp(t *testing.T) {
+	_, _, stderr := run(t, t.TempDir(), "search")
+	if !strings.Contains(stderr, "'agvault search --help'") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
 func TestNoVaultSuggestsInit(t *testing.T) {
 	code, _, stderr := run(t, t.TempDir(), "refresh")
 	if code != exitError || !strings.Contains(stderr, "agvault init") {
