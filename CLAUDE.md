@@ -90,6 +90,8 @@ Write the PR title and body in English. Keep it short.
 - `Closes #N` / `Fixes #N` は `## Related issues` に書く。Issue が無ければ行を消す
 - マージ後に人が確かめる項目は `### Post-merge manual checks` に `- [ ]` で書く。無ければ `None`
 - テストや CI で確かめられる項目は `## Test plan` に書く
+- 依頼者名や、Claude のプロジェクト・スレッド・セッションへのリンクは、PR の本文にもコミットメッセージにも
+  入れない（公開後に見る人には開けないため）。`Generated with Claude Code` と `Co-Authored-By` は残してよい
 
 # コード構成
 | 場所 | 役割 |
