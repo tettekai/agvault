@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,7 +65,8 @@ func TestExitCodes(t *testing.T) {
 		{"unknown command", []string{"nope"}, exitUsage},
 		{"unknown flag", []string{"search", "--nope"}, exitUsage},
 		{"missing argument", []string{"tag", "-t", "x"}, exitUsage},
-		{"missing tag", []string{"search"}, exitUsage},
+		{"missing condition", []string{"search"}, exitUsage},
+		{"missing tag", []string{"untag", "a.txt"}, exitUsage},
 		{"empty tag", []string{"search", "-t", ""}, exitUsage},
 		{"missing file", []string{"tag", "none.txt", "-t", "x"}, exitError},
 		{"missing path", []string{"refresh", "none"}, exitError},
@@ -86,5 +88,40 @@ func TestNoVaultSuggestsInit(t *testing.T) {
 	code, _, stderr := run(t, t.TempDir(), "refresh")
 	if code != exitError || !strings.Contains(stderr, "agvault init") {
 		t.Errorf("code = %d, stderr = %q", code, stderr)
+	}
+}
+
+func TestJSONOutput(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "a&b.txt")
+	if err := os.WriteFile(file, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pathJSON, err := json.Marshal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileJSON := `"path":` + strings.TrimSuffix(string(pathJSON), `"`) +
+		strings.ReplaceAll(string(filepath.Separator), `\`, `\\`) + `a&b.txt","rel_path":"a&b.txt"`
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"init"}, `{"root":` + string(pathJSON) + `,"created":true}`},
+		{[]string{"refresh"}, `{"added":1,"changed":0,"unchanged":0,"removed":0,"inherited":[],"missing":[]}`},
+		{[]string{"search", "-q", "a&b"}, `{` + fileJSON + `,"tags":[]}`},
+		{[]string{"tag", "a&b.txt", "-t", "y", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"],"inherited":[],"missing":[]}`},
+		{[]string{"search", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"]}`},
+		{[]string{"untag", "a&b.txt", "-t", "y"}, `{` + fileJSON + `,"tags":["x"],"inherited":[],"missing":[]}`},
+		{[]string{"tags"}, `{"tag":"x","count":1}`},
+	}
+	for _, tt := range tests {
+		code, out, stderr := run(t, root, append(tt.args, "--json")...)
+		if code != exitOK || out != tt.want+"\n" {
+			t.Errorf("%v: code=%d stderr=%q\n got %s want %s", tt.args, code, stderr, out, tt.want)
+		}
 	}
 }

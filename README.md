@@ -28,6 +28,9 @@ agvault init                        # make this directory the vault root
 agvault refresh                     # register and update the files under it
 agvault tag images/cat.png -t favorite -t cat
 agvault search -t favorite -t cat   # print absolute paths of files with both tags
+agvault search -q image             # find files whose relative path or tag contains "image"
+agvault untag images/cat.png -t cat
+agvault tags                        # list tags in use with file counts
 ```
 
 The directory where you ran `agvault init` is called the **vault root**.
@@ -40,6 +43,7 @@ The directory where you ran `agvault init` is called the **vault root**.
 - Relative paths are resolved from the current directory, not from the vault root.
 - Files in hidden directories, symbolic links, and files that belong to another vault inside this
   one are not managed.
+- `--json` prints results as JSON, one object per line.
 - Exit codes: 0 for success, 1 for a runtime error, 2 for a usage error. A search with no
   results also returns 0.
 

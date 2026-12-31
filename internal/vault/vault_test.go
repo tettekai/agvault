@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -67,16 +66,24 @@ func tag(t *testing.T, v *Vault, rel string, tags ...string) {
 // wantSearch は、タグ検索の結果を Vault ルートからの相対パスで確かめる。
 func wantSearch(t *testing.T, v *Vault, tag string, want ...string) {
 	t.Helper()
-	got, err := v.SearchByTags([]string{tag})
+	wantQuery(t, v, Query{Tags: []string{tag}}, want...)
+}
+
+func wantQuery(t *testing.T, v *Vault, q Query, want ...string) {
+	t.Helper()
+	files, err := v.Search(q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var abs []string
-	for _, rel := range want {
-		abs = append(abs, v.abs(rel))
+	var got []string
+	for _, f := range files {
+		if f.Path != v.abs(f.RelPath) {
+			t.Errorf("Path = %s, want %s", f.Path, v.abs(f.RelPath))
+		}
+		got = append(got, f.RelPath)
 	}
-	if !reflect.DeepEqual(got, abs) {
-		t.Errorf("search %q = %q, want %q", tag, got, abs)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("search %+v = %q, want %q", q, got, want)
 	}
 }
 
@@ -247,7 +254,7 @@ func TestTagsFollowContent(t *testing.T) {
 		if err := os.Remove(v.abs("a.txt")); err != nil {
 			t.Fatal(err)
 		}
-		want := []TaggedPath{{Path: v.abs("a.txt"), Tags: []string{"x"}}}
+		want := []File{v.file("a.txt", []string{"x"})}
 		if c := refresh(t, v); !reflect.DeepEqual(c.Missing, want) {
 			t.Errorf("Missing = %v, want %v", c.Missing, want)
 		}
@@ -264,7 +271,7 @@ func TestEditedFileInheritsTags(t *testing.T) {
 	tag(t, v, "a.txt", "x")
 	write(t, v, "a.txt", "edited")
 	c := refresh(t, v)
-	want := []TaggedPath{{Path: v.abs("a.txt"), Tags: []string{"x"}}}
+	want := []File{v.file("a.txt", []string{"x"})}
 	if !reflect.DeepEqual(c.Inherited, want) || len(c.Missing) != 0 {
 		t.Errorf("Inherited = %v, Missing = %v; want %v and none", c.Inherited, c.Missing, want)
 	}
@@ -310,7 +317,7 @@ func TestOverwriteWithKnownContentReportsMissing(t *testing.T) {
 	tag(t, v, "b.txt", "tag-b")
 	write(t, v, "a.txt", "content bb")
 	c := refresh(t, v)
-	want := []TaggedPath{{Path: v.abs("a.txt"), Tags: []string{"tag-a"}}}
+	want := []File{v.file("a.txt", []string{"tag-a"})}
 	if !reflect.DeepEqual(c.Missing, want) {
 		t.Errorf("Missing = %v, want %v", c.Missing, want)
 	}
@@ -387,12 +394,63 @@ func TestSearchRequiresAllTags(t *testing.T) {
 	write(t, v, "b.txt", "b")
 	tag(t, v, "a.txt", "x", "y")
 	tag(t, v, "b.txt", "x")
-	got, err := v.SearchByTags([]string{"x", "y"})
+	wantQuery(t, v, Query{Tags: []string{"x", "y"}}, "a.txt")
+	wantQuery(t, v, Query{Tags: []string{"x"}}, "a.txt", "b.txt")
+}
+
+func TestSearchText(t *testing.T) {
+	v := newVault(t)
+	write(t, v, "画像/Cat.png", "cat")
+	write(t, v, "か\u3099ぞう.txt", "nfd")
+	write(t, v, "note.txt", "note")
+	write(t, v, "100%_a.txt", "wildcard")
+	refresh(t, v)
+	tag(t, v, "note.txt", "動物")
+	wantQuery(t, v, Query{Text: "画像"}, "画像/Cat.png")
+	wantQuery(t, v, Query{Text: "cAT"}, "画像/Cat.png")
+	wantQuery(t, v, Query{Text: "がぞ"}, "か\u3099ぞう.txt")
+	wantQuery(t, v, Query{Text: "動"}, "note.txt")
+	wantQuery(t, v, Query{Text: "%_"}, "100%_a.txt")
+	wantQuery(t, v, Query{Text: "txt", Tags: []string{"動物"}}, "note.txt")
+	// Vault ルートより上のディレクトリ名には一致しない
+	wantQuery(t, v, Query{Text: filepath.Base(v.root)})
+}
+
+func TestUntag(t *testing.T) {
+	v := newVault(t)
+	write(t, v, "a.txt", "same")
+	write(t, v, "copy.txt", "same")
+	refresh(t, v)
+	tag(t, v, "a.txt", "x", "y")
+	got, _, err := v.Untag(v.abs("a.txt"), []string{"X", "none"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !strings.HasSuffix(got[0], "a.txt") {
-		t.Errorf("got %v, want only a.txt", got)
+	if want := v.file("a.txt", []string{"y"}); !reflect.DeepEqual(*got, want) {
+		t.Errorf("got %v, want %v", *got, want)
+	}
+	wantSearch(t, v, "x")
+	wantSearch(t, v, "y", "a.txt", "copy.txt")
+}
+
+func TestTagsCountsExistingFiles(t *testing.T) {
+	v := newVault(t)
+	write(t, v, "a.txt", "a")
+	write(t, v, "b.txt", "b")
+	write(t, v, "gone.txt", "gone")
+	tag(t, v, "a.txt", "y", "x")
+	tag(t, v, "b.txt", "x")
+	tag(t, v, "gone.txt", "z")
+	if err := os.Remove(v.abs("gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, v)
+	got, err := v.Tags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []TagCount{{"x", 2}, {"y", 1}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

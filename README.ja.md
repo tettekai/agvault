@@ -25,6 +25,9 @@ agvault init                        # このディレクトリを Vault ルー�
 agvault refresh                     # 配下のファイルを登録・更新する
 agvault tag images/cat.png -t favorite -t 猫
 agvault search -t favorite -t 猫    # 両方のタグを持つファイルの絶対パスを表示する
+agvault search -q 画像              # 相対パスかタグ名に「画像」を含むファイルを探す
+agvault untag images/cat.png -t 猫
+agvault tags                        # 使われているタグと件数を一覧する
 ```
 
 `agvault init` を実行したディレクトリを、**Vault ルート** と呼びます。
@@ -37,6 +40,7 @@ agvault search -t favorite -t 猫    # 両方のタグを持つファイルの�
 - 相対パスは、Vault ルートではなく、カレントディレクトリを基準に解釈されます。
 - 隠しディレクトリ内のファイル、シンボリックリンク、配下にある別の Vault に属するファイルは
   対象外です。
+- `--json` を付けると、結果が 1 行 1 件の JSON で表示されます。
 - 終了コードは、成功が 0、実行時エラーが 1、使い方の誤りが 2 です。検索結果が 0 件でも
   0 を返します。
 

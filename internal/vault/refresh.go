@@ -15,22 +15,33 @@ import (
 	"time"
 )
 
-// TaggedPath は、パスとそのタグの組を表す。
-type TaggedPath struct {
-	Path string // 絶対パス
-	Tags []string
+// File は、ファイルとそのタグを表す。
+type File struct {
+	Path    string   `json:"path"`     // 絶対パス
+	RelPath string   `json:"rel_path"` // Vault ルートからの相対パス（区切りは/）
+	Tags    []string `json:"tags"`
+}
+
+// file は、Vault ルートからの相対パスから File を作る。
+func (v *Vault) file(rel string, tags []string) File {
+	return File{Path: v.abs(rel), RelPath: rel, Tags: tags}
 }
 
 // Changes は、登録内容の変化を表す。
 type Changes struct {
-	Added     int
-	Changed   int
-	Unchanged int
-	Removed   int
+	Added     int `json:"added"`
+	Changed   int `json:"changed"`
+	Unchanged int `json:"unchanged"`
+	Removed   int `json:"removed"`
 	// Inherited は、編集されたとみなしてタグを引き継いだファイル。
-	Inherited []TaggedPath
+	Inherited []File `json:"inherited"`
 	// Missing は、タグ付きのまま Vault から見つからなくなったファイル。
-	Missing []TaggedPath
+	Missing []File `json:"missing"`
+}
+
+func newChanges() *Changes {
+	// JSON で null にならないよう、空のスライスにしておく
+	return &Changes{Inherited: []File{}, Missing: []File{}}
 }
 
 // location は、locations の 1 行を表す。
@@ -40,8 +51,8 @@ type location struct {
 	mtimeNS int64
 }
 
-// observed は、ディスク上で見つけたファイルを表す。
-type observed struct {
+// observedFile は、ディスク上で見つけたファイルを表す。
+type observedFile struct {
 	path    string // Vault ルートからの相対パス
 	hash    string
 	size    int64
@@ -62,8 +73,8 @@ func (v *Vault) Refresh(path string) (*Changes, error) {
 		return nil, err
 	}
 
-	changes := &Changes{}
-	var updates []observed
+	changes := newChanges()
+	var updates []observedFile
 	missing := known // 見つかったものを消していき、残りを「消えたファイル」とする
 	walk := func(p string, entry fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && p != v.abs(scope) {
@@ -160,7 +171,7 @@ func (v *Vault) locationsUnder(scope string) (map[string]location, error) {
 
 // observe は、ファイルを読んでハッシュを計算する。
 // prev とサイズ・更新日時が同じなら、変更なしとみなして nil を返す。
-func (v *Vault) observe(rel string, prev *location) (*observed, error) {
+func (v *Vault) observe(rel string, prev *location) (*observedFile, error) {
 	f, err := os.Open(v.abs(rel))
 	if err != nil {
 		return nil, err
@@ -183,7 +194,7 @@ func (v *Vault) observe(rel string, prev *location) (*observed, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", v.abs(rel), err)
 	}
-	return &observed{path: rel, hash: hex.EncodeToString(h.Sum(nil)), size: size, mtimeNS: mtime}, nil
+	return &observedFile{path: rel, hash: hex.EncodeToString(h.Sum(nil)), size: size, mtimeNS: mtime}, nil
 }
 
 // apply は、見つけた変更を DB に書き、changes に結果を足す。
@@ -191,7 +202,7 @@ func (v *Vault) observe(rel string, prev *location) (*observed, error) {
 // 同じパスの中身が変わったら編集とみなし、元のタグを新しい中身へ引き継ぐ。
 // ただし、すでに登録済みの中身には引き継がない。名前を入れ替えただけの 2 つの
 // ファイルで、互いのタグが混ざるのを防ぐため。
-func (v *Vault) apply(tx *sql.Tx, updates []observed, removed []string, changes *Changes) error {
+func (v *Vault) apply(tx *sql.Tx, updates []observedFile, removed []string, changes *Changes) error {
 	created := map[int64]bool{} // この処理で初めて見た中身
 	detached := map[int64]string{}
 
@@ -236,7 +247,7 @@ func (v *Vault) apply(tx *sql.Tx, updates []observed, removed []string, changes 
 				SELECT ?, tag_id FROM file_tags WHERE file_id = ?`, id, oldID); err != nil {
 				return err
 			}
-			changes.Inherited = append(changes.Inherited, TaggedPath{Path: v.abs(file.path), Tags: tags})
+			changes.Inherited = append(changes.Inherited, v.file(file.path, tags))
 		}
 	}
 
@@ -271,7 +282,7 @@ func (v *Vault) reportMissing(tx *sql.Tx, detached map[int64]string, changes *Ch
 			return err
 		}
 		if len(tags) > 0 {
-			changes.Missing = append(changes.Missing, TaggedPath{Path: v.abs(p), Tags: tags})
+			changes.Missing = append(changes.Missing, v.file(p, tags))
 		}
 	}
 	sort.Slice(changes.Missing, func(i, j int) bool {
@@ -281,7 +292,7 @@ func (v *Vault) reportMissing(tx *sql.Tx, detached map[int64]string, changes *Ch
 }
 
 // upsertFile は、中身を登録して ID を返す。isNew は、初めて登録したかを表す。
-func upsertFile(tx *sql.Tx, file observed) (id int64, isNew bool, err error) {
+func upsertFile(tx *sql.Tx, file observedFile) (id int64, isNew bool, err error) {
 	err = tx.QueryRow("SELECT id FROM files WHERE hash = ?", file.hash).Scan(&id)
 	if err == nil || !errors.Is(err, sql.ErrNoRows) {
 		return id, false, err

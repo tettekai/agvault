@@ -28,9 +28,31 @@ func normalizeTags(names []string) ([]string, error) {
 	return tags, nil
 }
 
-// Tag は、ファイルにタグを付け、付けたあとの全タグを返す。
+// Tag は、ファイルにタグを付け、付けたあとの状態を返す。
 // 未登録・変更済みのファイルは、その場で登録し直す。
-func (v *Vault) Tag(path string, names []string) (*TaggedPath, *Changes, error) {
+func (v *Vault) Tag(path string, names []string) (*File, *Changes, error) {
+	return v.updateTags(path, names, func(tx *sql.Tx, fileID int64, tag string) error {
+		if _, err := tx.Exec("INSERT INTO tags (name) VALUES (?) ON CONFLICT DO NOTHING", tag); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT OR IGNORE INTO file_tags (file_id, tag_id)
+			SELECT ?, id FROM tags WHERE name = ?`, fileID, tag)
+		return err
+	})
+}
+
+// Untag は、ファイルからタグを外し、外したあとの状態を返す。
+// 付いていないタグを指定してもエラーにしない。同じ中身のコピーからも外れる。
+func (v *Vault) Untag(path string, names []string) (*File, *Changes, error) {
+	return v.updateTags(path, names, func(tx *sql.Tx, fileID int64, tag string) error {
+		_, err := tx.Exec(`DELETE FROM file_tags
+			WHERE file_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)`, fileID, tag)
+		return err
+	})
+}
+
+// updateTags は、ファイルを最新の中身で登録してから、タグごとに update を実行する。
+func (v *Vault) updateTags(path string, names []string, update func(tx *sql.Tx, fileID int64, tag string) error) (*File, *Changes, error) {
 	tags, err := normalizeTags(names)
 	if err != nil {
 		return nil, nil, err
@@ -46,7 +68,7 @@ func (v *Vault) Tag(path string, names []string) (*TaggedPath, *Changes, error) 
 	if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("%s is not a regular file", v.abs(rel))
 	}
-	file, err := v.observe(rel, nil)
+	observed, err := v.observe(rel, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -56,8 +78,8 @@ func (v *Vault) Tag(path string, names []string) (*TaggedPath, *Changes, error) 
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	changes := &Changes{}
-	if err := v.apply(tx, []observed{*file}, nil, changes); err != nil {
+	changes := newChanges()
+	if err := v.apply(tx, []observedFile{*observed}, nil, changes); err != nil {
 		return nil, nil, err
 	}
 	var id int64
@@ -65,19 +87,16 @@ func (v *Vault) Tag(path string, names []string) (*TaggedPath, *Changes, error) 
 		return nil, nil, err
 	}
 	for _, tag := range tags {
-		if _, err := tx.Exec("INSERT INTO tags (name) VALUES (?) ON CONFLICT DO NOTHING", tag); err != nil {
-			return nil, nil, err
-		}
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO file_tags (file_id, tag_id)
-			SELECT ?, id FROM tags WHERE name = ?`, id, tag); err != nil {
+		if err := update(tx, id, tag); err != nil {
 			return nil, nil, err
 		}
 	}
-	all, err := tagsOf(tx, id)
+	current, err := tagsOf(tx, id)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &TaggedPath{Path: v.abs(rel), Tags: all}, changes, tx.Commit()
+	file := v.file(rel, current)
+	return &file, changes, tx.Commit()
 }
 
 // tagsOf は、中身に付いたタグを名前順に返す。
@@ -88,7 +107,7 @@ func tagsOf(tx *sql.Tx, fileID int64) ([]string, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var tags []string
+	tags := []string{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
