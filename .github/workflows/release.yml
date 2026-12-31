@@ -1,8 +1,9 @@
 name: Release
 
-# Actions の画面から main を選んで実行する。3 つの OS でテストしてから 6 環境向けのバイナリを
-# ビルドし、CHANGELOG.md の最新バージョンで draft の Release を作る。内容の確認と公開（Publish）は
-# 人が行う。タグは公開したときに GitHub が作るため、バイナリの無い Release が公開されることはない。
+# Actions の画面から main を選んで実行する。6 環境向けのバイナリをビルドし、CHANGELOG.md の
+# 最新バージョンで draft の Release を作る。内容の確認と公開（Publish）は人が行う。タグは公開した
+# ときに GitHub が作るため、バイナリの無い Release が公開されることはない。
+# テストは main 向けの PR で 3 つの OS に対して済ませているので、ここでは行わない。
 on:
   workflow_dispatch:
 
@@ -13,29 +14,8 @@ concurrency:
   group: release
 
 jobs:
-  test:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Run tests
-        run: go test ./...
-
   release:
-    needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -74,6 +54,9 @@ jobs:
 
       - name: Build binaries
         run: .github/scripts/build_release.sh "${VERSION}"
+
+      - name: Check that the built binary runs
+        run: ./dist/agvault_linux_amd64 --version | grep -F "${VERSION}"
 
       - name: Create draft release
         env:
