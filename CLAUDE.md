@@ -40,6 +40,14 @@
 - テストやコメントのみの変更は書かない
 - 案内しているコマンドの使い方・出力・DB の互換性を壊す変更には **BREAKING** と書く
 
+## リリース
+1. develop で `CHANGELOG.md` の `[Unreleased]` を `[X.Y.Z] - YYYY-MM-DD` に変え、その上に空の
+   `[Unreleased]` を足す PR をマージする
+2. develop から main への PR をマージする（macOS と Windows のテストもここで動く）
+3. main に `vX.Y.Z` のタグを付けて push する。`.github/workflows/release.yml` がバイナリ付きの
+   draft Release を作る
+4. 人が内容を確かめて公開する
+
 # テスト
 コードを変更したら、タスク終了前に必ず以下を実行し、失敗したら直してから完了とする。
 
