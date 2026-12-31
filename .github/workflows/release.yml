@@ -1,37 +1,21 @@
 name: Release
 
-# main に入ったコミットへ vX.Y.Z のタグを付けて push すると、3 つの OS でテストしてから
-# 6 環境向けのバイナリをビルドし、draft の Release を作る。内容の確認と公開（Publish）は人が行う。
+# Actions の画面から main を選んで実行する。6 環境向けのバイナリをビルドし、CHANGELOG.md の
+# 最新バージョンで draft の Release を作る。内容の確認と公開（Publish）は人が行う。タグは公開した
+# ときに GitHub が作るため、バイナリの無い Release が公開されることはない。
+# テストは main 向けの PR で 3 つの OS に対して済ませているので、ここでは行わない。
 on:
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Run tests
-        run: go test ./...
-
   release:
-    needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -40,11 +24,24 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Check that the tag is on main
-        run: git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
+      - name: Read version from changelog
+        run: |
+          version="$(.github/scripts/latest_version.sh)"
+          echo "VERSION=${version}" >> "${GITHUB_ENV}"
+
+      - name: Check that the version is not released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # draft も含めて調べるため、タグではなく Release の一覧と、残っているタグの両方を見る
+          releases="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+          tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/tags" --jq '.[].name')"
+          if grep -qxF "v${VERSION}" <<< "${releases}"$'\n'"${tags}"; then
+            echo "v${VERSION} already has a release, a draft, or a tag" >&2
+            exit 1
+          fi
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -53,16 +50,19 @@ jobs:
           cache: false # 配布物のビルドに、ほかのジョブが書いたキャッシュを使わない
 
       - name: Extract release notes
-        run: .github/scripts/changelog_section.sh "${GITHUB_REF_NAME#v}" > "${RUNNER_TEMP}/notes.md"
+        run: .github/scripts/changelog_section.sh "${VERSION}" > "${RUNNER_TEMP}/notes.md"
 
       - name: Build binaries
-        run: .github/scripts/build_release.sh "${GITHUB_REF_NAME#v}"
+        run: .github/scripts/build_release.sh "${VERSION}"
+
+      - name: Check that the built binary runs
+        run: ./dist/agvault_linux_amd64 --version | grep -F "${VERSION}"
 
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* \
-            --draft --verify-tag \
-            --title "${GITHUB_REF_NAME}" \
+          gh release create "v${VERSION}" dist/* \
+            --draft --target "${GITHUB_SHA}" \
+            --title "v${VERSION}" \
             --notes-file "${RUNNER_TEMP}/notes.md"

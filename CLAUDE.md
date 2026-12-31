@@ -44,9 +44,9 @@
 1. develop で `CHANGELOG.md` の `[Unreleased]` を `[X.Y.Z] - YYYY-MM-DD` に変え、その上に空の
    `[Unreleased]` を足す PR をマージする
 2. develop から main への PR をマージする（macOS と Windows のテストもここで動く）
-3. main に `vX.Y.Z` のタグを付けて push する。`.github/workflows/release.yml` がバイナリ付きの
-   draft Release を作る
-4. 人が内容を確かめて公開する
+3. GitHub の Actions の画面で「Release」を main に対して実行する。CHANGELOG の最新バージョンで、
+   バイナリ付きの draft Release ができる
+4. 人が内容を確かめて公開する。`vX.Y.Z` のタグは公開したときに作られるので、先に付けない
 
 # テスト
 コードを変更したら、タスク終了前に必ず以下を実行し、失敗したら直してから完了とする。
