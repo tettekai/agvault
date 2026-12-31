@@ -1,0 +1,12 @@
+# Changelog
+
+このプロジェクトの主な変更点を記録します。
+形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、
+バージョニングは [Semantic Versioning](https://semver.org/lang/ja/) に、
+それぞれ準じています。
+
+## [Unreleased]
+
+### Added
+
+- Vault を作る `agvault init`、ファイルを登録・更新する `agvault refresh`、タグを付ける `agvault tag`、タグで探す `agvault search -t` を足した

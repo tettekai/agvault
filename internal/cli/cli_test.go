@@ -1,0 +1,90 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// run は、dir をカレントにしてコマンドを実行する。
+func run(t *testing.T, dir string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	t.Chdir(dir)
+	var out, errOut bytes.Buffer
+	code = Execute(args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestTagAndSearchFromSubdirectory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(sub, "a.txt")
+	if err := os.WriteFile(file, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _, stderr := run(t, root, "init"); code != exitOK {
+		t.Fatalf("init: %d %s", code, stderr)
+	}
+	// 相対パスは、Vault ルートではなくカレントディレクトリが基準
+	if code, out, stderr := run(t, sub, "tag", "a.txt", "-t", "Fav", "-t", "猫"); code != exitOK || out != "tagged: "+file+" [fav, 猫]\n" {
+		t.Fatalf("tag: %d %q %s", code, out, stderr)
+	}
+	// パスを省略した refresh は、サブディレクトリからでも Vault ルート全体が対象
+	if code, out, _ := run(t, sub, "refresh"); code != exitOK || out != "added=0 changed=0 unchanged=1 removed=0\n" {
+		t.Errorf("refresh: %d %q", code, out)
+	}
+	if code, out, _ := run(t, t.TempDir(), "--vault", root, "search", "-t", "fav"); code != exitOK || out != file+"\n" {
+		t.Errorf("search: %d %q", code, out)
+	}
+	if code, out, _ := run(t, root, "search", "-t", "none"); code != exitOK || out != "" {
+		t.Errorf("empty search: %d %q", code, out)
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	root := t.TempDir()
+	if code, _, _ := run(t, root, "init"); code != exitOK {
+		t.Fatal("init failed")
+	}
+	tests := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"help", nil, exitOK},
+		{"unknown command", []string{"nope"}, exitUsage},
+		{"unknown flag", []string{"search", "--nope"}, exitUsage},
+		{"missing argument", []string{"tag", "-t", "x"}, exitUsage},
+		{"missing tag", []string{"search"}, exitUsage},
+		{"empty tag", []string{"search", "-t", ""}, exitUsage},
+		{"missing file", []string{"tag", "none.txt", "-t", "x"}, exitError},
+		{"missing path", []string{"refresh", "none"}, exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, _, stderr := run(t, root, tt.args...)
+			if code != tt.want {
+				t.Errorf("code = %d, want %d (%s)", code, tt.want, stderr)
+			}
+			if (code != exitOK) != (stderr != "") {
+				t.Errorf("stderr = %q for code %d", stderr, code)
+			}
+		})
+	}
+}
+
+func TestNoVaultSuggestsInit(t *testing.T) {
+	code, _, stderr := run(t, t.TempDir(), "refresh")
+	if code != exitError || !strings.Contains(stderr, "agvault init") {
+		t.Errorf("code = %d, stderr = %q", code, stderr)
+	}
+}
