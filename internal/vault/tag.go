@@ -12,6 +12,9 @@ import (
 // ErrInvalidTag は、使えないタグ名を表す。
 var ErrInvalidTag = errors.New("invalid tag name")
 
+// ErrTagInUse は、削除しようとしたタグがファイルに付いていることを表す。
+var ErrTagInUse = errors.New("tag is in use")
+
 // normalizeTags は、タグ名を検証して保存する形へそろえる。
 func normalizeTags(names []string) ([]string, error) {
 	tags := make([]string, 0, len(names))
@@ -49,6 +52,64 @@ func (v *Vault) Untag(paths, names []string) ([]File, *Changes, error) {
 			WHERE file_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)`, fileID, tag)
 		return err
 	})
+}
+
+// DeletedTag は、DeleteTags で指定されたタグごとの結果を表す。
+type DeletedTag struct {
+	Tag     string `json:"tag"`
+	Deleted bool   `json:"deleted"` // 存在しないタグなら false
+	Count   int    `json:"count"`   // 削除したときに、そのタグが付いていたファイルの数
+}
+
+// DeleteTags は、タグそのものを Vault から削除し、結果を指定された順に返す。
+// 存在しないタグを指定してもエラーにしない（Untag と同じく、やり直しても結果が変わらない）。
+//
+// force でないときは、1 つでもファイルに付いているタグがあれば、何も変更せず ErrTagInUse を返す。
+// 件数は Tags と同じ数え方なので、見つからなくなったファイルにだけ付いたタグは削除できる。
+func (v *Vault) DeleteTags(names []string, force bool) ([]DeletedTag, error) {
+	tags, err := normalizeTags(names)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := v.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var results []DeletedTag
+	var inUse []string
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		if seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		result := DeletedTag{Tag: tag}
+		if err := tx.QueryRow(`SELECT count(l.path) FROM tags t
+			JOIN file_tags ft ON ft.tag_id = t.id
+			JOIN locations l ON l.file_id = ft.file_id
+			WHERE t.name = ?`, tag).Scan(&result.Count); err != nil {
+			return nil, err
+		}
+		if result.Count > 0 {
+			inUse = append(inUse, fmt.Sprintf("%q (files: %d)", tag, result.Count))
+		}
+		// file_tags の行は、外部キーの ON DELETE CASCADE で一緒に消える
+		deleted, err := tx.Exec("DELETE FROM tags WHERE name = ?", tag)
+		if err != nil {
+			return nil, err
+		}
+		n, err := deleted.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		result.Deleted = n > 0
+		results = append(results, result)
+	}
+	if len(inUse) > 0 && !force {
+		return nil, fmt.Errorf("%w: %s", ErrTagInUse, strings.Join(inUse, ", "))
+	}
+	return results, tx.Commit()
 }
 
 // updateTags は、ファイルを最新の中身で登録してから、タグごとに update を実行する。

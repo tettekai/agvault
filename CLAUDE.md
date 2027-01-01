@@ -98,5 +98,5 @@ Write the PR title and body in English. Keep it short.
 | `internal/cli/` | コマンドの定義・出力・終了コード |
 | `internal/vault/vault.go` | Vault の作成・探索・DB 接続・パスの解決 |
 | `internal/vault/refresh.go` | 走査・ハッシュ計算・タグの引き継ぎ |
-| `internal/vault/tag.go` / `search.go` | タグの付け外し / 検索とタグの一覧 |
+| `internal/vault/tag.go` / `search.go` | タグの付け外しと削除 / 検索とタグの一覧 |
 | `internal/vault/schema.sql` | DB のスキーマ |

@@ -49,6 +49,7 @@ agvault search -t favorite -t 猫    # 両方のタグを持つファイルの�
 agvault search -q 画像              # 相対パスかタグ名に「画像」を含むファイルを探す
 agvault untag images/cat.png -t 猫
 agvault tags                        # タグと件数を一覧する（--used で 0 件のタグを除く）
+agvault delete-tag -t 猫            # 使わなくなったタグを一覧からも削除する
 ```
 
 `agvault init` を実行したディレクトリを、**Vault ルート** と呼びます。
@@ -63,6 +64,9 @@ agvault tags                        # タグと件数を一覧する（--used �
   対象外です。
 - 検索できるのは、最後に `refresh` した時点のファイルです。`init` の直後と、ファイルの追加・
   編集・移動・削除をしたあとは、`refresh` を実行してください。
+- `untag` は指定したファイルからタグを外し、`delete-tag` はタグそのものを Vault から削除します。
+  ファイルに付いているタグを `delete-tag` で削除するには、`--force` が必要です。削除したタグは
+  元に戻せません。
 - `-q` では、大文字と小文字が区別されません。ディレクトリ名も検索の対象です。
 - `--json` を付けると、結果が 1 行 1 件の JSON で表示されます。項目は、各コマンドの `--help` に
   書かれています。

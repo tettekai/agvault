@@ -78,7 +78,7 @@ this one are not managed.`,
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print results as JSON, one object per line")
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddCommand(a.initCommand(), a.refreshCommand(), a.tagCommand(), a.untagCommand(),
-		a.searchCommand(), a.tagsCommand())
+		a.searchCommand(), a.tagsCommand(), a.deleteTagCommand())
 	return root
 }
 
@@ -285,7 +285,8 @@ func (a *app) tagsCommand() *cobra.Command {
 		Use:   "tags",
 		Short: "List tags with the number of files",
 		Long: `List tags with the number of files, as of the last refresh.
-Tags that no file has any more are listed with 0; use --used to leave them out.
+Tags that no file has any more are listed with 0; use --used to leave them out,
+or 'agvault delete-tag' to delete them.
 
 With --json, prints {"tag", "count"} per tag.`,
 		Args: cobra.NoArgs,
@@ -313,6 +314,61 @@ With --json, prints {"tag", "count"} per tag.`,
 		}),
 	}
 	cmd.Flags().BoolVar(&usedOnly, "used", false, "list only tags that at least one file has")
+	return cmd
+}
+
+func (a *app) deleteTagCommand() *cobra.Command {
+	var tags []string
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "delete-tag -t <tag>",
+		Short: "Delete tags from the vault",
+		Long: `Delete tags from the vault, so that 'agvault tags' no longer lists them. The
+files themselves are not touched. To remove a tag from some files only, use
+'agvault untag'.
+
+If any of the tags is on a file as of the last refresh, nothing is changed
+unless --force is given. Deleting cannot be undone: a tagged file that is
+missing now will not get the tag back when it returns.
+
+A tag that does not exist is reported as "not found" and is not an error.
+With --json, prints {"tag", "deleted", "count"} per tag, where count is the
+number of files that had the tag.`,
+		Args: cobra.NoArgs,
+		RunE: a.run(func(cmd *cobra.Command, _ []string) error {
+			if len(tags) == 0 {
+				return usageError{errors.New("at least one -t/--tag is required")}
+			}
+			v, err := a.open()
+			if err != nil {
+				return err
+			}
+			defer v.Close()
+			results, err := v.DeleteTags(tags, force)
+			if errors.Is(err, vault.ErrTagInUse) {
+				return fmt.Errorf("%w; nothing was deleted, use --force to delete anyway", err)
+			}
+			if err != nil {
+				return err
+			}
+			for _, r := range results {
+				switch {
+				case a.json:
+					err = printJSON(cmd.OutOrStdout(), r)
+				case r.Deleted:
+					_, err = fmt.Fprintf(cmd.OutOrStdout(), "deleted: %s (files: %d)\n", r.Tag, r.Count)
+				default:
+					_, err = fmt.Fprintf(cmd.OutOrStdout(), "not found: %s\n", r.Tag)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}),
+	}
+	cmd.Flags().StringArrayVarP(&tags, "tag", "t", nil, "tag to delete (repeatable)")
+	cmd.Flags().BoolVar(&force, "force", false, "delete tags even if files have them")
 	return cmd
 }
 

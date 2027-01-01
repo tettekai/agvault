@@ -62,7 +62,7 @@ type TagCount struct {
 	Count int    `json:"count"`
 }
 
-// Tags は、一度でも付けたことのあるタグを名前順に返す。
+// Tags は、一度でも付けたことのあるタグを、DeleteTags で削除したものを除いて名前順に返す。
 // 外したタグや、見つからなくなったファイルにだけ付いているタグは 0 件になる。
 // usedOnly のときは、0 件のタグを除く。
 func (v *Vault) Tags(usedOnly bool) ([]TagCount, error) {

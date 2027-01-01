@@ -487,6 +487,61 @@ func TestTagsCountsExistingFiles(t *testing.T) {
 	}
 }
 
+func TestDeleteTags(t *testing.T) {
+	v := newVault(t)
+	write(t, v, "a.txt", "same")
+	write(t, v, "copy.txt", "same")
+	write(t, v, "gone.txt", "gone")
+	refresh(t, v)
+	tag(t, v, "a.txt", "keep", "used", "unused")
+	tag(t, v, "gone.txt", "missing")
+	if _, _, err := v.Untag([]string{v.abs("a.txt")}, []string{"unused"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(v.abs("gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, v)
+	wantTags := func(want ...TagCount) {
+		t.Helper()
+		got, err := v.Tags(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Tags = %v, want %v", got, want)
+		}
+	}
+
+	// 1 つでも使われていれば、使われていないタグも削除しない
+	if _, err := v.DeleteTags([]string{"unused", "used"}, false); !errors.Is(err, ErrTagInUse) {
+		t.Errorf("err = %v, want ErrTagInUse", err)
+	}
+	wantTags(TagCount{"keep", 2}, TagCount{"missing", 0}, TagCount{"unused", 0}, TagCount{"used", 2})
+
+	got, err := v.DeleteTags([]string{"Unused", "none", "unused", "missing"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []DeletedTag{{"unused", true, 0}, {"none", false, 0}, {"missing", true, 0}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	got, err = v.DeleteTags([]string{"used"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []DeletedTag{{"used", true, 2}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	wantTags(TagCount{"keep", 2})
+	wantSearch(t, v, "keep", "a.txt", "copy.txt")
+
+	// 削除したタグは、同じ名前で付け直しても、以前のファイルには戻らない
+	write(t, v, "new.txt", "new")
+	tag(t, v, "new.txt", "used")
+	wantSearch(t, v, "used", "new.txt")
+}
+
 func TestConcurrentTags(t *testing.T) {
 	v := newVault(t)
 	write(t, v, "a.txt", "a")
