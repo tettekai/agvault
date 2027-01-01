@@ -67,6 +67,9 @@ func TestExitCodes(t *testing.T) {
 		{"missing argument", []string{"tag", "-t", "x"}, exitUsage},
 		{"missing condition", []string{"search"}, exitUsage},
 		{"missing tag", []string{"untag", "a.txt"}, exitUsage},
+		{"missing tag to delete", []string{"delete-tag"}, exitUsage},
+		{"tag to delete without -t", []string{"delete-tag", "x"}, exitUsage},
+		{"unknown tag to delete", []string{"delete-tag", "-t", "x"}, exitOK},
 		{"empty tag", []string{"search", "-t", ""}, exitUsage},
 		{"missing file", []string{"tag", "none.txt", "-t", "x"}, exitError},
 		{"missing path", []string{"refresh", "none"}, exitError},
@@ -125,11 +128,30 @@ func TestJSONOutput(t *testing.T) {
 		{[]string{"untag", "a&b.txt", "-t", "y"}, `{` + fileJSON + `,"tags":["x"],"inherited":[],"missing":[]}`},
 		{[]string{"tags"}, `{"tag":"x","count":1}` + "\n" + `{"tag":"y","count":0}`},
 		{[]string{"tags", "--used"}, `{"tag":"x","count":1}`},
+		{[]string{"delete-tag", "-t", "y", "-t", "none"}, `{"tag":"y","deleted":true,"count":0}` + "\n" + `{"tag":"none","deleted":false,"count":0}`},
+		{[]string{"delete-tag", "-t", "x", "--force"}, `{"tag":"x","deleted":true,"count":1}`},
 	}
 	for _, tt := range tests {
 		code, out, stderr := run(t, root, append(tt.args, "--json")...)
 		if code != exitOK || out != tt.want+"\n" {
 			t.Errorf("%v: code=%d stderr=%q\n got %s want %s", tt.args, code, stderr, out, tt.want)
 		}
+	}
+}
+
+func TestDeleteTagRequiresForceForTagsInUse(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, "init")
+	run(t, root, "tag", "a.txt", "-t", "x")
+	code, out, stderr := run(t, root, "delete-tag", "-t", "x")
+	if code != exitError || out != "" || !strings.Contains(stderr, `"x" (files: 1)`) || !strings.Contains(stderr, "--force") {
+		t.Errorf("without --force: %d %q %q", code, out, stderr)
+	}
+	code, out, stderr = run(t, root, "delete-tag", "-t", "X", "-t", "none", "--force")
+	if code != exitOK || out != "deleted: x (files: 1)\nnot found: none\n" {
+		t.Errorf("with --force: %d %q %q", code, out, stderr)
 	}
 }

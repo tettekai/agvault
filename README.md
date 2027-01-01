@@ -52,6 +52,7 @@ agvault search -t favorite -t cat   # print absolute paths of files with both ta
 agvault search -q image             # find files whose relative path or tag contains "image"
 agvault untag images/cat.png -t cat
 agvault tags                        # list tags with file counts (--used leaves out tags with 0 files)
+agvault delete-tag -t cat           # delete a tag you no longer use from the list as well
 ```
 
 The directory where you ran `agvault init` is called the **vault root**.
@@ -66,6 +67,9 @@ The directory where you ran `agvault init` is called the **vault root**.
   one are not managed.
 - Only files known as of the last `refresh` can be found. Run `refresh` right after `init`, and
   after you add, edit, move, or delete files.
+- `untag` removes tags from the files you specify, while `delete-tag` deletes the tags themselves
+  from the vault. Deleting a tag that is still on a file requires `--force`. Deleted tags cannot be
+  restored.
 - `-q` is case-insensitive and also matches directory names.
 - `--json` prints results as JSON, one object per line. Each command's `--help` lists the fields.
 - Exit codes: 0 for success, 1 for a runtime error, 2 for a usage error. A search with no

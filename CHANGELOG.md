@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- タグそのものを Vault から削除する `agvault delete-tag -t <タグ>` を足した。ファイルに付いているタグは、`--force` を付けたときだけ削除される
+
 ## [0.1.0] - 2026-12-31
 
 ### Added
