@@ -10,6 +10,7 @@
 ### Added
 
 - タグそのものを Vault から削除する `agvault delete-tag -t <タグ>` を足した。ファイルに付いているタグは、`--force` を付けたときだけ削除される
+- `agvault tag` で新しく作られたタグを `created: <タグ>` の行で表示するようにした。`--json` では `created_tags` に入る
 
 ## [0.1.0] - 2026-12-31
 

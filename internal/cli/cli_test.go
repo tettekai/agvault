@@ -36,8 +36,11 @@ func TestTagAndSearchFromSubdirectory(t *testing.T) {
 		t.Fatalf("init: %d %s", code, stderr)
 	}
 	// 相対パスは、Vault ルートではなくカレントディレクトリが基準
-	if code, out, stderr := run(t, sub, "tag", "a.txt", "-t", "Fav", "-t", "猫"); code != exitOK || out != "tagged: "+file+" [fav, 猫]\n" {
+	if code, out, stderr := run(t, sub, "tag", "a.txt", "-t", "Fav", "-t", "猫"); code != exitOK || out != "created: fav\ncreated: 猫\ntagged: "+file+" [fav, 猫]\n" {
 		t.Fatalf("tag: %d %q %s", code, out, stderr)
+	}
+	if code, out, stderr := run(t, sub, "tag", "a.txt", "-t", "fav"); code != exitOK || out != "tagged: "+file+" [fav, 猫]\n" {
+		t.Fatalf("tag again: %d %q %s", code, out, stderr)
 	}
 	// パスを省略した refresh は、サブディレクトリからでも Vault ルート全体が対象
 	if code, out, _ := run(t, sub, "refresh"); code != exitOK || out != "added=0 changed=0 unchanged=1 removed=0\n" {
@@ -123,7 +126,8 @@ func TestJSONOutput(t *testing.T) {
 		{[]string{"init"}, `{"root":` + string(pathJSON) + `,"created":true}`},
 		{[]string{"refresh"}, `{"added":1,"changed":0,"unchanged":0,"removed":0,"inherited":[],"missing":[]}`},
 		{[]string{"search", "-q", "a&b"}, `{` + fileJSON + `,"tags":[]}`},
-		{[]string{"tag", "a&b.txt", "-t", "y", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"],"inherited":[],"missing":[]}`},
+		{[]string{"tag", "a&b.txt", "-t", "y", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"],"created_tags":["y","x"],"inherited":[],"missing":[]}`},
+		{[]string{"tag", "a&b.txt", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"],"created_tags":[],"inherited":[],"missing":[]}`},
 		{[]string{"search", "-t", "x"}, `{` + fileJSON + `,"tags":["x","y"]}`},
 		{[]string{"untag", "a&b.txt", "-t", "y"}, `{` + fileJSON + `,"tags":["x"],"inherited":[],"missing":[]}`},
 		{[]string{"tags"}, `{"tag":"x","count":1}` + "\n" + `{"tag":"y","count":0}`},

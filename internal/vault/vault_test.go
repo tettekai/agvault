@@ -487,6 +487,37 @@ func TestTagsCountsExistingFiles(t *testing.T) {
 	}
 }
 
+func TestTagReportsCreatedTags(t *testing.T) {
+	v := newVault(t)
+	write(t, v, "a.txt", "a")
+	write(t, v, "b.txt", "b")
+	paths := []string{v.abs("a.txt"), v.abs("b.txt")}
+	wantCreated := func(names []string, want ...string) {
+		t.Helper()
+		_, changes, err := v.Tag(paths, names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := changes.CreatedTags; len(got) != len(want) || (len(want) > 0 && !reflect.DeepEqual(got, want)) {
+			t.Errorf("CreatedTags = %v, want %v", got, want)
+		}
+	}
+
+	// 複数のファイルに付けても、表記だけが違う指定を重ねても、1 回だけ数える
+	wantCreated([]string{"y", "X", "x"}, "y", "x")
+	wantCreated([]string{"x", "z"}, "z")
+
+	// 0 件になったタグは残っているので、新しいタグとみなさない
+	if _, _, err := v.Untag(paths, []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
+	wantCreated([]string{"x"})
+	if _, err := v.DeleteTags([]string{"x"}, true); err != nil {
+		t.Fatal(err)
+	}
+	wantCreated([]string{"x"}, "x")
+}
+
 func TestDeleteTags(t *testing.T) {
 	v := newVault(t)
 	write(t, v, "a.txt", "same")

@@ -37,6 +37,9 @@ type Changes struct {
 	Inherited []File `json:"inherited"`
 	// Missing は、タグ付きのまま Vault から見つからなくなったファイル。
 	Missing []File `json:"missing"`
+	// CreatedTags は、Tag で新しく作られたタグ（指定された順）。Tag 以外では nil のまま。
+	// refresh の JSON には関係しないので出さない。
+	CreatedTags []string `json:"-"`
 }
 
 func newChanges() *Changes {

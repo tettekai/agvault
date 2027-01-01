@@ -33,15 +33,30 @@ func normalizeTags(names []string) ([]string, error) {
 
 // Tag は、すべてのファイルにタグを付け、付けたあとの状態を指定された順に返す。
 // 未登録・変更済みのファイルは、その場で登録し直す。
+// Vault になかったタグは新しく作り、Changes.CreatedTags に入れる。0 件で残っていたタグは含めない。
 func (v *Vault) Tag(paths, names []string) ([]File, *Changes, error) {
-	return v.updateTags(paths, names, func(tx *sql.Tx, fileID int64, tag string) error {
-		if _, err := tx.Exec("INSERT INTO tags (name) VALUES (?) ON CONFLICT DO NOTHING", tag); err != nil {
+	created := []string{}
+	files, changes, err := v.updateTags(paths, names, func(tx *sql.Tx, fileID int64, tag string) error {
+		inserted, err := tx.Exec("INSERT INTO tags (name) VALUES (?) ON CONFLICT DO NOTHING", tag)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(`INSERT OR IGNORE INTO file_tags (file_id, tag_id)
+		n, err := inserted.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			created = append(created, tag)
+		}
+		_, err = tx.Exec(`INSERT OR IGNORE INTO file_tags (file_id, tag_id)
 			SELECT ?, id FROM tags WHERE name = ?`, fileID, tag)
 		return err
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	changes.CreatedTags = created
+	return files, changes, nil
 }
 
 // Untag は、すべてのファイルからタグを外し、外したあとの状態を指定された順に返す。

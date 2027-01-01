@@ -67,6 +67,8 @@ The directory where you ran `agvault init` is called the **vault root**.
   one are not managed.
 - Only files known as of the last `refresh` can be found. Run `refresh` right after `init`, and
   after you add, edit, move, or delete files.
+- When `tag` adds a tag that is not in the vault yet, it prints `created: <tag>`. This helps you
+  notice typos and variant spellings.
 - `untag` removes tags from the files you specify, while `delete-tag` deletes the tags themselves
   from the vault. Deleting a tag that is still on a file requires `--force`. Deleted tags cannot be
   restored.

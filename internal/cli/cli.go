@@ -179,15 +179,21 @@ With --json, prints {"added", "changed", "unchanged", "removed", "inherited",
 }
 
 func (a *app) tagCommand() *cobra.Command {
-	return a.updateTagsCommand("tag", "Add tags to files", "tagged", (*vault.Vault).Tag)
+	return a.updateTagsCommand("tag", "Add tags to files", `
+Tags that did not exist in the vault are created and printed as "created:", so
+that a typo or a variant spelling can be noticed. Tags that 'agvault tags' lists
+with 0 files already exist.
+With --json, prints {"path", "rel_path", "tags", "created_tags", "inherited",
+"missing"} per file. created_tags is the same for every file.`, "tagged", (*vault.Vault).Tag)
 }
 
 func (a *app) untagCommand() *cobra.Command {
-	return a.updateTagsCommand("untag", "Remove tags from files", "untagged", (*vault.Vault).Untag)
+	return a.updateTagsCommand("untag", "Remove tags from files", `
+With --json, prints {"path", "rel_path", "tags", "inherited", "missing"} per file.`, "untagged", (*vault.Vault).Untag)
 }
 
-// updateTagsCommand は、ファイルのタグを変えるコマンドを作る。
-func (a *app) updateTagsCommand(name, short, label string,
+// updateTagsCommand は、ファイルのタグを変えるコマンドを作る。details は、共通のヘルプに続ける説明。
+func (a *app) updateTagsCommand(name, short, details, label string,
 	update func(v *vault.Vault, paths, tags []string) ([]vault.File, *vault.Changes, error)) *cobra.Command {
 	var tags []string
 	cmd := &cobra.Command{
@@ -197,8 +203,7 @@ func (a *app) updateTagsCommand(name, short, label string,
 
 Prints each file with all its tags after the change. Files not registered yet
 are registered. Identical copies of a file share tags, so they change together.
-If any file cannot be processed, nothing is changed.
-With --json, prints {"path", "rel_path", "tags", "inherited", "missing"} per file.`,
+If any file cannot be processed, nothing is changed.` + details,
 		Args: cobra.MinimumNArgs(1),
 		RunE: a.run(func(cmd *cobra.Command, args []string) error {
 			if len(tags) == 0 {
@@ -217,15 +222,20 @@ With --json, prints {"path", "rel_path", "tags", "inherited", "missing"} per fil
 				for _, f := range files {
 					if err := printJSON(cmd.OutOrStdout(), struct {
 						vault.File
-						Inherited []vault.File `json:"inherited"`
-						Missing   []vault.File `json:"missing"`
-					}{f, samePath(changes.Inherited, f), samePath(changes.Missing, f)}); err != nil {
+						// タグを作らない untag では nil なので、項目ごと省かれる
+						CreatedTags []string     `json:"created_tags,omitzero"`
+						Inherited   []vault.File `json:"inherited"`
+						Missing     []vault.File `json:"missing"`
+					}{f, changes.CreatedTags, samePath(changes.Inherited, f), samePath(changes.Missing, f)}); err != nil {
 						return err
 					}
 				}
 				return nil
 			}
 			printTagChanges(cmd.OutOrStdout(), changes)
+			for _, tag := range changes.CreatedTags {
+				fmt.Fprintf(cmd.OutOrStdout(), "created: %s\n", tag)
+			}
 			for _, f := range files {
 				printFile(cmd.OutOrStdout(), label, f)
 			}
